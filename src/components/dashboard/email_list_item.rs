@@ -1,50 +1,78 @@
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 
-/// Email data structure
-#[derive(Clone, Debug)]
-pub struct Email {
-    pub id: u32,
-    pub sender: String,
-    pub subject: String,
-    pub preview: String,
-    pub timestamp: String,
-    pub unread: bool,
-    pub starred: bool,
-    pub has_attachment: bool,
+use crate::contexts::auth_context::use_auth;
+use crate::contexts::email_context::use_email_context;
+use crate::models::jmap::ThreadWithEmails;
+
+/// Format timestamp for display (simple formatter)
+fn format_timestamp(timestamp: &str) -> String {
+    // For now, just take the first 10 chars if it's an ISO date
+    // TODO: Implement proper date formatting with chrono
+    if timestamp.len() >= 10 {
+        // Extract date part from ISO timestamp
+        if let Some(date_part) = timestamp.get(0..10) {
+            return date_part.to_string();
+        }
+    }
+    timestamp.to_string()
 }
 
-/// Single email list item component
+/// Single email list item component (displays a thread)
 #[component]
 pub fn EmailListItem(
-    /// Email data to display
-    email: Email,
+    /// Thread data to display
+    thread: ThreadWithEmails,
     /// Whether this email is selected
     #[prop(default = false)]
     selected: bool,
 ) -> impl IntoView {
-    let (is_starred, set_is_starred) = signal(email.starred);
+    let (is_starred, set_is_starred) = signal(thread.starred);
     let (is_selected, set_is_selected) = signal(selected);
+
+    let thread_id = thread.thread_id.clone();
+    let thread_id_for_star = thread_id.clone();
 
     let toggle_star = move |ev: web_sys::MouseEvent| {
         ev.stop_propagation();
         set_is_starred.update(|starred| *starred = !*starred);
-        log::info!("Toggled star for email: {}", email.id);
+        log::info!("Toggled star for thread: {}", thread_id_for_star);
+        // TODO: Update star status on server
     };
 
+    let thread_id_for_select = thread_id.clone();
     let toggle_select = move |_| {
         set_is_selected.update(|sel| *sel = !*sel);
-        log::info!("Toggled selection for email: {}", email.id);
+        log::info!("Toggled selection for thread: {}", thread_id_for_select);
     };
 
-    let on_click = move |_| {
-        // TODO: Open email detail view
-        log::info!("Clicked email: {}", email.id);
+    let email_ctx = use_email_context();
+    let auth = use_auth();
+
+    let on_click = {
+        let thread_id = thread_id.clone();
+        move |_| {
+            log::info!("Clicked thread: {}", thread_id);
+            let thread_id = thread_id.clone();
+            if let Some(access_token) = auth.access_token.get() {
+                spawn_local(async move {
+                    email_ctx.select_thread(thread_id, access_token).await;
+                });
+            }
+        }
     };
+
+    let sender = thread.sender();
+    let subject = thread.subject();
+    let preview = thread.preview();
+    let timestamp = format_timestamp(&thread.timestamp());
+    let unread = thread.unread;
+    let has_attachment = thread.has_attachment;
 
     view! {
         <div
             class="email-list-item"
-            class:unread=email.unread
+            class:unread=unread
             class:selected=move || is_selected.get()
             on:click=on_click
         >
@@ -68,15 +96,14 @@ pub fn EmailListItem(
                 </svg>
             </button>
 
-            <div class="email-sender">{email.sender.clone()}</div>
+            <div class="email-sender">{sender}</div>
 
             <div class="email-content">
-                <span class="email-subject">{email.subject.clone()}</span>
-                <span class="email-preview">" - " {email.preview.clone()}</span>
+                <span class="email-subject">{subject}</span>
+                <span class="email-preview">" - " {preview}</span>
             </div>
 
-            {email
-                .has_attachment
+            {has_attachment
                 .then(|| {
                     view! {
                         <div class="email-attachment" title="Has attachment">
@@ -93,7 +120,7 @@ pub fn EmailListItem(
                     }
                 })}
 
-            <div class="email-timestamp">{email.timestamp.clone()}</div>
+            <div class="email-timestamp">{timestamp}</div>
         </div>
     }
 }

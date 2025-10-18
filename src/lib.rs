@@ -5,11 +5,14 @@ use leptos_router::{components::*, path};
 // Modules
 mod components;
 mod contexts;
+mod models;
 mod pages;
 mod services;
+mod utils;
 
 // Top-Level pages
 use crate::contexts::auth_context::{provide_auth_context, use_auth};
+use crate::contexts::email_context::provide_email_context;
 use crate::pages::callback::Callback;
 use crate::pages::home::Home;
 use crate::pages::login::Login;
@@ -23,6 +26,9 @@ pub fn App() -> impl IntoView {
 
     // Provide auth context (with session restoration)
     provide_auth_context();
+
+    // Provide email context (initializes after auth is ready)
+    provide_email_context();
 
     view! {
         <Html attr:lang="en" attr:dir="ltr" attr:data-theme="light" />

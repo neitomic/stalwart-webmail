@@ -1,66 +1,24 @@
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 
 use super::compose_button::ComposeButton;
-
-/// Navigation item data structure
-#[derive(Clone)]
-struct NavItem {
-    label: &'static str,
-    icon: &'static str,
-    count: Option<i32>,
-    active: bool,
-}
+use crate::contexts::auth_context::use_auth;
+use crate::contexts::email_context::use_email_context;
 
 /// Left sidebar with navigation
 #[component]
 pub fn Sidebar() -> impl IntoView {
-    let (active_item, set_active_item) = signal("Inbox");
+    let email_ctx = use_email_context();
+    let auth = use_auth();
 
-    // Navigation items
-    let nav_items = vec![
-        NavItem {
-            label: "Inbox",
-            icon: "inbox",
-            count: Some(3),
-            active: true,
-        },
-        NavItem {
-            label: "Starred",
-            icon: "star",
-            count: None,
-            active: false,
-        },
-        NavItem {
-            label: "Snoozed",
-            icon: "clock",
-            count: None,
-            active: false,
-        },
-        NavItem {
-            label: "Sent",
-            icon: "send",
-            count: None,
-            active: false,
-        },
-        NavItem {
-            label: "Drafts",
-            icon: "file",
-            count: Some(2),
-            active: false,
-        },
-        NavItem {
-            label: "Spam",
-            icon: "alert",
-            count: None,
-            active: false,
-        },
-        NavItem {
-            label: "Trash",
-            icon: "trash",
-            count: None,
-            active: false,
-        },
-    ];
+    // Handler for switching mailboxes
+    let handle_mailbox_click = move |mailbox_id: String| {
+        if let Some(access_token) = auth.access_token.get() {
+            spawn_local(async move {
+                email_ctx.switch_mailbox(mailbox_id, access_token).await;
+            });
+        }
+    };
 
     view! {
         <aside class="dashboard-sidebar">
@@ -69,33 +27,62 @@ pub fn Sidebar() -> impl IntoView {
             </div>
 
             <nav class="sidebar-nav">
-                {nav_items
-                    .into_iter()
-                    .map(|item| {
-                        let label = item.label;
-                        let is_active = move || active_item.get() == label;
-                        view! {
-                            <button
-                                class="nav-item"
-                                class:active=is_active
-                                on:click=move |_| set_active_item.set(label)
-                            >
-                                <span class="nav-icon">{get_icon_svg(item.icon)}</span>
-                                <span class="nav-label">{item.label}</span>
-                                {item
-                                    .count
-                                    .map(|count| {
-                                        view! { <span class="nav-count">{count}</span> }
-                                    })}
+                {move || {
+                    email_ctx
+                        .mailboxes
+                        .get()
+                        .into_iter()
+                        .map(|mailbox| {
+                            let mailbox_id = mailbox.id.clone();
+                            let mailbox_id_for_active = mailbox_id.clone();
+                            let mailbox_id_for_click = mailbox_id.clone();
+                            let mailbox_name = mailbox.name.clone();
+                            let unread_count = mailbox.unread_emails;
+                            let role = mailbox.role.clone();
+                            let is_active = move || {
+                                email_ctx.current_mailbox_id.get() == Some(mailbox_id_for_active.clone())
+                            };
+                            let handle_click = handle_mailbox_click.clone();
+                            view! {
+                                <button
+                                    class="nav-item"
+                                    class:active=is_active
+                                    on:click=move |_| {
+                                        handle_click(mailbox_id_for_click.clone());
+                                    }
+                                >
 
-                            </button>
-                        }
-                    })
-                    .collect_view()}
+                                    <span class="nav-icon">{get_icon_for_role(role.as_deref())}</span>
+                                    <span class="nav-label">{mailbox_name}</span>
+                                    {if unread_count > 0 {
+                                        view! { <span class="nav-count">{unread_count}</span> }.into_any()
+                                    } else {
+                                        view! {}.into_any()
+                                    }}
+
+                                </button>
+                            }
+                        })
+                        .collect_view()
+                }}
 
             </nav>
         </aside>
     }
+}
+
+/// Helper function to get icon SVG based on mailbox role
+fn get_icon_for_role(role: Option<&str>) -> impl IntoView {
+    let icon_name = match role {
+        Some("inbox") => "inbox",
+        Some("sent") => "send",
+        Some("drafts") => "file",
+        Some("trash") => "trash",
+        Some("junk") | Some("spam") => "alert",
+        Some("archive") => "archive",
+        _ => "folder",
+    };
+    get_icon_svg(icon_name)
 }
 
 /// Helper function to get icon SVG based on name
@@ -164,10 +151,20 @@ fn get_icon_svg(icon_name: &str) -> impl IntoView {
             }
                 .into_any()
         }
-        _ => {
+        "archive" => {
             view! {
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
-                    <circle cx="12" cy="12" r="10"></circle>
+                    <polyline points="21 8 21 21 3 21 3 8"></polyline>
+                    <rect x="1" y="3" width="22" height="5"></rect>
+                    <line x1="10" y1="12" x2="14" y2="12"></line>
+                </svg>
+            }
+                .into_any()
+        }
+        "folder" | _ => {
+            view! {
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor">
+                    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
                 </svg>
             }
                 .into_any()

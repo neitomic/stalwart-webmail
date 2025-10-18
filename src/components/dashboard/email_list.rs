@@ -1,92 +1,28 @@
 use leptos::prelude::*;
+use leptos::task::spawn_local;
 
-use super::email_list_item::{Email, EmailListItem};
-
-/// Mock email data for initial UI
-fn get_mock_emails() -> Vec<Email> {
-    vec![
-        Email {
-            id: 1,
-            sender: "John Doe".to_string(),
-            subject: "Meeting tomorrow".to_string(),
-            preview: "Hi, just wanted to confirm our meeting at 2pm tomorrow. Please bring the documents.".to_string(),
-            timestamp: "2:15 PM".to_string(),
-            unread: true,
-            starred: false,
-            has_attachment: true,
-        },
-        Email {
-            id: 2,
-            sender: "Jane Smith".to_string(),
-            subject: "Project update".to_string(),
-            preview: "The latest project status report is attached. We're on track for the deadline.".to_string(),
-            timestamp: "11:30 AM".to_string(),
-            unread: true,
-            starred: true,
-            has_attachment: true,
-        },
-        Email {
-            id: 3,
-            sender: "Support Team".to_string(),
-            subject: "Your ticket has been resolved".to_string(),
-            preview: "Good news! Your support ticket #12345 has been resolved. Please let us know if you need further assistance.".to_string(),
-            timestamp: "10:05 AM".to_string(),
-            unread: true,
-            starred: false,
-            has_attachment: false,
-        },
-        Email {
-            id: 4,
-            sender: "Newsletter".to_string(),
-            subject: "Weekly digest".to_string(),
-            preview: "Here's what happened this week in tech news...".to_string(),
-            timestamp: "Yesterday".to_string(),
-            unread: false,
-            starred: false,
-            has_attachment: false,
-        },
-        Email {
-            id: 5,
-            sender: "Alice Johnson".to_string(),
-            subject: "Re: Budget proposal".to_string(),
-            preview: "I've reviewed the budget proposal and have a few suggestions for improvements.".to_string(),
-            timestamp: "Yesterday".to_string(),
-            unread: false,
-            starred: true,
-            has_attachment: false,
-        },
-        Email {
-            id: 6,
-            sender: "Bob Williams".to_string(),
-            subject: "Team lunch next week".to_string(),
-            preview: "Let's schedule a team lunch for next Friday. Any preferences for the restaurant?".to_string(),
-            timestamp: "Dec 10".to_string(),
-            unread: false,
-            starred: false,
-            has_attachment: false,
-        },
-        Email {
-            id: 7,
-            sender: "HR Department".to_string(),
-            subject: "Holiday schedule".to_string(),
-            preview: "Please find attached the holiday schedule for the upcoming year.".to_string(),
-            timestamp: "Dec 8".to_string(),
-            unread: false,
-            starred: false,
-            has_attachment: true,
-        },
-    ]
-}
+use super::email_list_item::EmailListItem;
+use crate::contexts::auth_context::use_auth;
+use crate::contexts::email_context::use_email_context;
 
 /// Email list component displaying all emails
 #[component]
 pub fn EmailList() -> impl IntoView {
-    let emails = get_mock_emails();
+    let email_ctx = use_email_context();
+    let auth = use_auth();
     let (select_all, set_select_all) = signal(false);
 
     let toggle_select_all = move |_| {
         set_select_all.update(|sel| *sel = !*sel);
         log::info!("Select all toggled: {}", select_all.get());
+    };
+
+    let handle_refresh = move |_| {
+        if let Some(access_token) = auth.access_token.get() {
+            spawn_local(async move {
+                email_ctx.refresh(access_token).await;
+            });
+        }
     };
 
     view! {
@@ -140,9 +76,17 @@ pub fn EmailList() -> impl IntoView {
 
                 <div class="toolbar-right">
                     <span class="email-count">
-                        "1-" {emails.len()} " of " {emails.len()}
+                        {move || {
+                            let thread_count = email_ctx.threads.get().len();
+                            if thread_count > 0 {
+                                format!("1-{} of {}", thread_count, thread_count)
+                            } else {
+                                "0 of 0".to_string()
+                            }
+                        }}
+
                     </span>
-                    <button class="toolbar-button" aria-label="Refresh">
+                    <button class="toolbar-button" aria-label="Refresh" on:click=handle_refresh>
                         <svg
                             width="18"
                             height="18"
@@ -159,12 +103,43 @@ pub fn EmailList() -> impl IntoView {
             </div>
 
             <div class="email-list">
-                {emails
-                    .into_iter()
-                    .map(|email| {
-                        view! { <EmailListItem email=email selected=select_all.get() /> }
-                    })
-                    .collect_view()}
+                {move || {
+                    if email_ctx.loading.get() {
+                        view! {
+                            <div class="email-list-loading">
+                                <p>"Loading emails..."</p>
+                            </div>
+                        }
+                            .into_any()
+                    } else if let Some(error) = email_ctx.error.get() {
+                        view! {
+                            <div class="email-list-error">
+                                <p>"Error: " {error}</p>
+                            </div>
+                        }
+                            .into_any()
+                    } else {
+                        let threads = email_ctx.threads.get();
+                        if threads.is_empty() {
+                            view! {
+                                <div class="email-list-empty">
+                                    <p>"No emails in this mailbox"</p>
+                                </div>
+                            }
+                                .into_any()
+                        } else {
+                            threads
+                                .into_iter()
+                                .map(|thread| {
+                                    view! {
+                                        <EmailListItem thread=thread selected=select_all.get() />
+                                    }
+                                })
+                                .collect_view()
+                                .into_any()
+                        }
+                    }
+                }}
 
             </div>
         </div>
