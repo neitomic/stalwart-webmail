@@ -1,0 +1,5 @@
+/target
+/dist
+
+# Self-signed TLS certificates
+/self_signed_certs
