@@ -1,6 +1,6 @@
 use crate::contexts::auth_context::use_auth;
 use crate::models::jmap::{EmailFull, JmapSession, Mailbox, ThreadWithEmails};
-use crate::services::{jmap, jmap_mark_read};
+use crate::services::jmap;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use log::{error, info};
@@ -159,7 +159,7 @@ impl EmailContext {
                     let session_clone = session.clone();
                     let access_token_clone = access_token.clone();
                     spawn_local(async move {
-                        if let Err(err) = jmap_mark_read::mark_emails_as_read(
+                        if let Err(err) = jmap::mark_emails_as_read(
                             &session_clone,
                             &access_token_clone,
                             unread_email_ids,
