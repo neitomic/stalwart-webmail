@@ -327,3 +327,23 @@ pub struct QueryResponse {
     #[serde(default)]
     pub limit: Option<u32>,
 }
+
+/// JMAP Identity (user's email address for sending)
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Identity {
+    pub id: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    pub email: String,
+    #[serde(default)]
+    pub reply_to: Option<Vec<EmailAddress>>,
+    #[serde(default)]
+    pub bcc: Option<Vec<EmailAddress>>,
+    #[serde(default)]
+    pub text_signature: Option<String>,
+    #[serde(default)]
+    pub html_signature: Option<String>,
+    #[serde(default)]
+    pub may_delete: bool,
+}

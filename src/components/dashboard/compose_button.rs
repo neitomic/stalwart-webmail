@@ -1,5 +1,5 @@
-use leptos::prelude::*;
 use crate::contexts::compose_context::{ComposeContext, ComposeMode};
+use leptos::prelude::*;
 
 /// Compose button for creating new emails
 #[component]

@@ -54,11 +54,14 @@ pub fn Sidebar() -> impl IntoView {
 
                                     <span class="nav-icon">{get_icon_for_role(role.as_deref())}</span>
                                     <span class="nav-label">{mailbox_name}</span>
-                                    {if unread_count > 0 {
-                                        view! { <span class="nav-count">{unread_count}</span> }.into_any()
-                                    } else {
-                                        view! {}.into_any()
-                                    }}
+                                    {
+                                        // Don't show unread count for drafts mailbox
+                                        if unread_count > 0 && role.as_deref() != Some("drafts") {
+                                            view! { <span class="nav-count">{unread_count}</span> }.into_any()
+                                        } else {
+                                            view! {}.into_any()
+                                        }
+                                    }
 
                                 </button>
                             }

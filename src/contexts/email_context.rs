@@ -1,5 +1,5 @@
 use crate::contexts::auth_context::use_auth;
-use crate::models::jmap::{EmailFull, JmapSession, Mailbox, ThreadWithEmails};
+use crate::models::jmap::{EmailFull, Identity, JmapSession, Mailbox, ThreadWithEmails};
 use crate::services::jmap;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -12,6 +12,8 @@ pub struct EmailContext {
     set_session: WriteSignal<Option<JmapSession>>,
     pub mailboxes: Signal<Vec<Mailbox>>,
     set_mailboxes: WriteSignal<Vec<Mailbox>>,
+    pub identities: Signal<Vec<Identity>>,
+    set_identities: WriteSignal<Vec<Identity>>,
     pub current_mailbox_id: Signal<Option<String>>,
     set_current_mailbox_id: WriteSignal<Option<String>>,
     pub threads: Signal<Vec<ThreadWithEmails>>,
@@ -40,6 +42,9 @@ impl EmailContext {
                 info!("JMAP session initialized: {:?}", session);
                 self.set_session.set(Some(session.clone()));
 
+                // Load identities
+                self.load_identities(access_token.clone()).await;
+
                 // Load mailboxes after session is ready
                 self.load_mailboxes(access_token.clone()).await;
             }
@@ -47,6 +52,24 @@ impl EmailContext {
                 error!("Failed to initialize JMAP session: {}", err);
                 self.set_error.set(Some(err.to_string()));
                 self.set_loading.set(false);
+            }
+        }
+    }
+
+    /// Load user identities
+    pub async fn load_identities(self, access_token: String) {
+        let Some(session) = self.session.get() else {
+            error!("Cannot load identities: no session");
+            return;
+        };
+
+        match jmap::get_identities(&session, &access_token).await {
+            Ok(identities) => {
+                info!("Loaded {} identities", identities.len());
+                self.set_identities.set(identities);
+            }
+            Err(err) => {
+                error!("Failed to load identities: {}", err);
             }
         }
     }
@@ -128,6 +151,10 @@ impl EmailContext {
 
     /// Switch to a different mailbox
     pub async fn switch_mailbox(self, mailbox_id: String, access_token: String) {
+        // Clear detail view when switching mailboxes
+        self.set_selected_thread_id.set(None);
+        self.set_selected_thread_emails.set(vec![]);
+
         self.load_threads(mailbox_id, access_token).await;
     }
 
@@ -198,6 +225,7 @@ impl EmailContext {
 pub fn provide_email_context() {
     let (session, set_session) = signal(None);
     let (mailboxes, set_mailboxes) = signal(Vec::new());
+    let (identities, set_identities) = signal(Vec::new());
     let (current_mailbox_id, set_current_mailbox_id) = signal(None);
     let (threads, set_threads) = signal(Vec::new());
     let (loading, set_loading) = signal(false);
@@ -211,6 +239,8 @@ pub fn provide_email_context() {
         set_session,
         mailboxes: mailboxes.into(),
         set_mailboxes,
+        identities: identities.into(),
+        set_identities,
         current_mailbox_id: current_mailbox_id.into(),
         set_current_mailbox_id,
         threads: threads.into(),

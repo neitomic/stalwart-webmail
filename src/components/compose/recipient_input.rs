@@ -1,5 +1,5 @@
-use leptos::prelude::*;
 use leptos::ev::Event;
+use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlInputElement;
 
@@ -18,7 +18,9 @@ pub fn RecipientInput(
     placeholder: &'static str,
 ) -> impl IntoView {
     let on_input = move |ev: Event| {
-        let target = ev.target().and_then(|t| t.dyn_into::<HtmlInputElement>().ok());
+        let target = ev
+            .target()
+            .and_then(|t| t.dyn_into::<HtmlInputElement>().ok());
         if let Some(input) = target {
             value.set(input.value());
         }

@@ -33,23 +33,28 @@
 
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  text-align: center;
   margin: 0;
   padding: 0;
   background: var(--surface-1);
   color: var(--text-1);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
 }
 
 .container {
   display: flex;
   flex-direction: column;
-  justify-content: space-around;
   align-items: center;
+  gap: var(--size-8);
+  padding: var(--size-9) var(--size-7);
+  text-align: center;
 }
 
 .buttons {
   display: flex;
-  justify-content: space-evenly;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--size-4);
 }
 
 h1,
@@ -59,17 +64,22 @@ h4,
 h5,
 h6 {
   text-align: center;
-  margin: 0 auto;
-  padding: 2rem;
+  margin: 0;
+  padding: 0;
+  margin-bottom: var(--size-7);
+  line-height: 1.2;
 }
 
-p,
-button {
-  margin: var(--size-6);
+p {
+  margin: 0 0 var(--size-4);
+  color: var(--text-2);
 }
 
-body > picture,
 button {
+  margin: 0;
+}
+
+body > picture {
   display: block;
   margin-left: auto;
   margin-right: auto;
@@ -715,9 +725,11 @@ button {
 .email-content {
   flex: 1;
   display: flex;
+  align-items: center;
   overflow: hidden;
   font-size: 14px;
   min-width: 0;
+  gap: 8px;
 }
 
 .email-subject {
@@ -768,6 +780,21 @@ button {
 .email-list-item.unread .email-timestamp {
   font-weight: 700;
   color: var(--text-1);
+}
+
+.draft-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  background: var(--red-1);
+  color: var(--red-9);
+  border: 1px solid var(--red-3);
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.025em;
+  flex-shrink: 0;
 }
 
 /* Responsive Design */

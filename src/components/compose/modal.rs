@@ -1,13 +1,12 @@
+use crate::components::compose::recipient_input::parse_recipients;
+use crate::components::compose::{Editor, RecipientInput, Toolbar};
+use crate::contexts::auth_context::AuthContext;
+use crate::contexts::compose_context::{ComposeContext, ComposeMode};
+use crate::contexts::email_context::use_email_context;
+use crate::models::jmap::EmailAddress;
+use crate::services::jmap::{delete_email, find_mailbox_by_role, save_draft, send_email};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use leptos::ev;
-use crate::components::compose::{Editor, Toolbar, RecipientInput};
-use crate::components::compose::recipient_input::parse_recipients;
-use crate::contexts::compose_context::{ComposeContext, ComposeMode};
-use crate::contexts::auth_context::AuthContext;
-use crate::contexts::email_context::use_email_context;
-use crate::services::jmap::send_email;
-use crate::models::jmap::EmailAddress;
 
 /// Main compose modal component
 #[component]
@@ -61,10 +60,13 @@ pub fn ComposeModal() -> impl IntoView {
                     }
 
                     // Set quoted body
-                    let original_body = email.get_html_body()
+                    let original_body = email
+                        .get_html_body()
                         .or_else(|| email.get_text_body())
                         .unwrap_or_default();
-                    let sender = email.from.first()
+                    let sender = email
+                        .from
+                        .first()
                         .map(|a| a.name.clone().unwrap_or_else(|| a.email.clone()))
                         .unwrap_or_else(|| "Unknown".to_string());
                     body.set(format!(
@@ -110,10 +112,13 @@ pub fn ComposeModal() -> impl IntoView {
                     }
 
                     // Set quoted body
-                    let original_body = email.get_html_body()
+                    let original_body = email
+                        .get_html_body()
                         .or_else(|| email.get_text_body())
                         .unwrap_or_default();
-                    let sender = email.from.first()
+                    let sender = email
+                        .from
+                        .first()
                         .map(|a| a.name.clone().unwrap_or_else(|| a.email.clone()))
                         .unwrap_or_else(|| "Unknown".to_string());
                     body.set(format!(
@@ -123,23 +128,172 @@ pub fn ComposeModal() -> impl IntoView {
                         original_body
                     ));
                 }
+                ComposeMode::Draft(email) => {
+                    // Load draft for editing
+                    compose_ctx.draft_id.set(Some(email.id.clone()));
+
+                    // Populate fields from draft
+                    to.set(
+                        email
+                            .to
+                            .iter()
+                            .map(|a| a.email.clone())
+                            .collect::<Vec<_>>()
+                            .join(", "),
+                    );
+
+                    let cc_str = email
+                        .cc
+                        .iter()
+                        .map(|a| a.email.clone())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !cc_str.is_empty() {
+                        cc.set(cc_str);
+                        show_cc.set(true);
+                    } else {
+                        cc.set(String::new());
+                        show_cc.set(false);
+                    }
+
+                    let bcc_str = email
+                        .bcc
+                        .iter()
+                        .map(|a| a.email.clone())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    if !bcc_str.is_empty() {
+                        bcc.set(bcc_str);
+                        show_bcc.set(true);
+                    } else {
+                        bcc.set(String::new());
+                        show_bcc.set(false);
+                    }
+
+                    subject.set(email.subject.clone().unwrap_or_default());
+
+                    // Get body from draft
+                    let draft_body = email
+                        .get_html_body()
+                        .or_else(|| email.get_text_body())
+                        .unwrap_or_default();
+                    body.set(draft_body);
+                }
             }
         }
     });
 
     // Wrap handlers in StoredValue so they can be called multiple times
     let on_close = StoredValue::new(move |_| {
-        let has_content = !to.get().is_empty()
-            || !subject.get().is_empty()
-            || !body.get().trim().is_empty();
+        let has_content =
+            !to.get().is_empty() || !subject.get().is_empty() || !body.get().trim().is_empty();
 
         if has_content {
-            if let Some(window) = web_sys::window() {
-                if window.confirm_with_message("Discard this draft?").unwrap_or(false) {
-                    compose_ctx.close();
-                    error_msg.set(None);
+            // Auto-save draft without asking
+            let email_ctx = use_email_context();
+            let session = match email_ctx.session.get() {
+                Some(s) => s,
+                None => {
+                    error_msg.set(Some("Not authenticated".to_string()));
+                    return;
                 }
-            }
+            };
+
+            let identities = email_ctx.identities.get();
+            let identity = match identities.first() {
+                Some(id) => id.clone(),
+                None => {
+                    error_msg.set(Some("No identity found".to_string()));
+                    return;
+                }
+            };
+
+            let access_token = match auth_ctx.access_token.get() {
+                Some(t) => t,
+                None => {
+                    error_msg.set(Some("No access token".to_string()));
+                    return;
+                }
+            };
+
+            // Parse recipients
+            let to_list = parse_recipients(&to.get()).unwrap_or_default();
+            let cc_list = if !cc.get().trim().is_empty() {
+                parse_recipients(&cc.get()).unwrap_or_default()
+            } else {
+                vec![]
+            };
+            let bcc_list = if !bcc.get().trim().is_empty() {
+                parse_recipients(&bcc.get()).unwrap_or_default()
+            } else {
+                vec![]
+            };
+
+            let to_addrs: Vec<EmailAddress> = to_list
+                .into_iter()
+                .map(|email| EmailAddress { name: None, email })
+                .collect();
+
+            let cc_addrs: Vec<EmailAddress> = cc_list
+                .into_iter()
+                .map(|email| EmailAddress { name: None, email })
+                .collect();
+
+            let bcc_addrs: Vec<EmailAddress> = bcc_list
+                .into_iter()
+                .map(|email| EmailAddress { name: None, email })
+                .collect();
+
+            let subject_val = subject.get();
+            let body_val = body.get();
+
+            // Get Drafts mailbox ID
+            let mailboxes = email_ctx.mailboxes.get();
+            let drafts_mailbox_id = find_mailbox_by_role(&mailboxes, "drafts");
+
+            // Check if we're editing an existing draft
+            let existing_draft_id = compose_ctx.draft_id.get();
+
+            // Save draft asynchronously and close
+            let compose_ctx_for_save = compose_ctx.clone();
+            let access_token_clone = access_token.clone();
+            spawn_local(async move {
+                // If editing existing draft, delete it first
+                if let Some(old_draft_id) = existing_draft_id {
+                    log::info!("Deleting old draft before saving new one: {}", old_draft_id);
+                    if let Err(e) = delete_email(&session, &access_token, &old_draft_id).await {
+                        log::error!("Failed to delete old draft: {}", e);
+                    }
+                }
+
+                match save_draft(
+                    &session,
+                    &access_token,
+                    &identity,
+                    drafts_mailbox_id,
+                    to_addrs,
+                    cc_addrs,
+                    bcc_addrs,
+                    subject_val,
+                    body_val,
+                )
+                .await
+                {
+                    Ok(draft_id) => {
+                        log::info!("Draft saved automatically: {}", draft_id);
+                        compose_ctx_for_save.draft_id.set(Some(draft_id));
+
+                        // Refresh email list to show updated draft
+                        email_ctx.refresh(access_token_clone).await;
+                    }
+                    Err(e) => {
+                        log::error!("Failed to auto-save draft: {}", e);
+                    }
+                }
+            });
+
+            compose_ctx.close();
+            error_msg.set(None);
         } else {
             compose_ctx.close();
             error_msg.set(None);
@@ -205,7 +359,10 @@ pub fn ComposeModal() -> impl IntoView {
         let subj = subject.get();
         if subj.trim().is_empty() {
             if let Some(window) = web_sys::window() {
-                if !window.confirm_with_message("Send this message without a subject?").unwrap_or(false) {
+                if !window
+                    .confirm_with_message("Send this message without a subject?")
+                    .unwrap_or(false)
+                {
                     return;
                 }
             }
@@ -221,6 +378,15 @@ pub fn ComposeModal() -> impl IntoView {
             }
         };
 
+        let identities = email_ctx.identities.get();
+        let identity = match identities.first() {
+            Some(id) => id.clone(),
+            None => {
+                error_msg.set(Some("No identity found".to_string()));
+                return;
+            }
+        };
+
         let access_token = match auth_ctx.access_token.get() {
             Some(t) => t,
             None => {
@@ -232,20 +398,20 @@ pub fn ComposeModal() -> impl IntoView {
         is_sending.set(true);
 
         // Convert to EmailAddress structs
-        let to_addrs: Vec<EmailAddress> = to_list.into_iter().map(|email| EmailAddress {
-            name: None,
-            email,
-        }).collect();
+        let to_addrs: Vec<EmailAddress> = to_list
+            .into_iter()
+            .map(|email| EmailAddress { name: None, email })
+            .collect();
 
-        let cc_addrs: Vec<EmailAddress> = cc_list.into_iter().map(|email| EmailAddress {
-            name: None,
-            email,
-        }).collect();
+        let cc_addrs: Vec<EmailAddress> = cc_list
+            .into_iter()
+            .map(|email| EmailAddress { name: None, email })
+            .collect();
 
-        let bcc_addrs: Vec<EmailAddress> = bcc_list.into_iter().map(|email| EmailAddress {
-            name: None,
-            email,
-        }).collect();
+        let bcc_addrs: Vec<EmailAddress> = bcc_list
+            .into_iter()
+            .map(|email| EmailAddress { name: None, email })
+            .collect();
 
         let body_html = body.get();
         let subject_val = if subj.trim().is_empty() {
@@ -254,22 +420,38 @@ pub fn ComposeModal() -> impl IntoView {
             subj
         };
 
+        // Get Sent mailbox ID
+        let mailboxes = email_ctx.mailboxes.get();
+        let sent_mailbox_id = find_mailbox_by_role(&mailboxes, "sent");
+
+        // Get draft ID if we're editing a draft
+        let draft_id_to_delete = compose_ctx.draft_id.get();
+
         // Send email
         let compose_ctx_clone = compose_ctx.clone();
+        let access_token_for_send = access_token.clone();
         spawn_local(async move {
             match send_email(
                 &session,
                 &access_token,
+                &identity,
+                sent_mailbox_id,
+                draft_id_to_delete,
                 to_addrs,
                 cc_addrs,
                 bcc_addrs,
                 subject_val,
                 body_html,
-            ).await {
+            )
+            .await
+            {
                 Ok(_) => {
                     log::info!("Email sent successfully");
                     is_sending.set(false);
                     compose_ctx_clone.close();
+
+                    // Refresh email list to remove sent draft
+                    email_ctx.refresh(access_token_for_send).await;
                 }
                 Err(e) => {
                     log::error!("Failed to send email: {}", e);
@@ -286,11 +468,19 @@ pub fn ComposeModal() -> impl IntoView {
                 <div class="compose-modal" class:minimized=move || compose_ctx.is_minimized.get()>
                     <div class="compose-header">
                         <span class="compose-title">
-                            {move || match compose_ctx.mode.get() {
-                                Some(ComposeMode::New) => "New Message",
-                                Some(ComposeMode::Reply(_)) => "Reply",
-                                Some(ComposeMode::ReplyAll(_)) => "Reply All",
-                                None => "Compose",
+                            {move || {
+                                let subj = subject.get();
+                                if subj.trim().is_empty() {
+                                    match compose_ctx.mode.get() {
+                                        Some(ComposeMode::New) => "New Message".to_string(),
+                                        Some(ComposeMode::Reply(_)) => "Reply".to_string(),
+                                        Some(ComposeMode::ReplyAll(_)) => "Reply All".to_string(),
+                                        Some(ComposeMode::Draft(_)) => "Draft".to_string(),
+                                        None => "Compose".to_string(),
+                                    }
+                                } else {
+                                    subj
+                                }
                             }}
                         </span>
                         <div class="compose-header-actions">

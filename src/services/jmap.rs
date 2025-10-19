@@ -101,6 +101,49 @@ pub(super) async fn jmap_request(
     Ok(jmap_response)
 }
 
+/// Get user identities
+pub async fn get_identities(
+    session: &JmapSession,
+    access_token: &str,
+) -> Result<Vec<crate::models::jmap::Identity>, JmapError> {
+    let request = JmapRequest {
+        using: vec![
+            "urn:ietf:params:jmap:core".to_string(),
+            "urn:ietf:params:jmap:submission".to_string(),
+        ],
+        method_calls: vec![MethodCall(
+            "Identity/get".to_string(),
+            json!({
+                "accountId": session.account_id,
+            }),
+            "a".to_string(),
+        )],
+    };
+
+    let response = jmap_request(session, access_token, request).await?;
+
+    // Parse first method response
+    if let Some(method_resp) = response.method_responses.first() {
+        if method_resp.0 == "Identity/get" {
+            let get_response: GetResponse<crate::models::jmap::Identity> =
+                serde_json::from_value(method_resp.1.clone())?;
+            return Ok(get_response.list);
+        }
+    }
+
+    Err(JmapError {
+        message: "Invalid response from Identity/get".to_string(),
+    })
+}
+
+/// Find mailbox ID by role
+pub fn find_mailbox_by_role(mailboxes: &[Mailbox], role: &str) -> Option<String> {
+    mailboxes
+        .iter()
+        .find(|m| m.role.as_deref() == Some(role))
+        .map(|m| m.id.clone())
+}
+
 /// Get all mailboxes
 pub async fn get_mailboxes(
     session: &JmapSession,
@@ -509,23 +552,68 @@ pub async fn mark_emails_as_read(
     })
 }
 
-/// Send an email via JMAP Email/set and EmailSubmission/set
-pub async fn send_email(
+/// Delete an email by ID
+pub async fn delete_email(
     session: &JmapSession,
     access_token: &str,
+    email_id: &str,
+) -> Result<(), JmapError> {
+    let request = JmapRequest {
+        using: vec![
+            "urn:ietf:params:jmap:core".to_string(),
+            "urn:ietf:params:jmap:mail".to_string(),
+        ],
+        method_calls: vec![MethodCall(
+            "Email/set".to_string(),
+            json!({
+                "accountId": session.account_id,
+                "destroy": [email_id]
+            }),
+            "d".to_string(),
+        )],
+    };
+
+    let response = jmap_request(session, access_token, request).await?;
+
+    // Check for errors
+    for method_resp in response.method_responses {
+        if method_resp.0 == "Email/set" {
+            if let Some(not_destroyed) = method_resp.1.get("notDestroyed") {
+                if !not_destroyed.is_null()
+                    && not_destroyed.as_object().map_or(false, |o| !o.is_empty())
+                {
+                    log::error!("Failed to delete email: {:?}", not_destroyed);
+                    return Err(JmapError {
+                        message: format!("Failed to delete email: {:?}", not_destroyed),
+                    });
+                }
+            }
+            return Ok(());
+        }
+    }
+
+    Err(JmapError {
+        message: "Invalid response from Email/set".to_string(),
+    })
+}
+
+/// Save email as draft
+pub async fn save_draft(
+    session: &JmapSession,
+    access_token: &str,
+    identity: &crate::models::jmap::Identity,
+    drafts_mailbox_id: Option<String>,
     to: Vec<crate::models::jmap::EmailAddress>,
     cc: Vec<crate::models::jmap::EmailAddress>,
     bcc: Vec<crate::models::jmap::EmailAddress>,
     subject: String,
     body_html: String,
-) -> Result<(), JmapError> {
+) -> Result<String, JmapError> {
     use crate::models::jmap::EmailAddress;
 
-    // Get user's identity (from address)
-    // For now, we'll use a placeholder - ideally this should come from JMAP Identity/get
     let from = vec![EmailAddress {
-        name: None,
-        email: "user@example.com".to_string(), // TODO: Get from Identity
+        name: identity.name.clone(),
+        email: identity.email.clone(),
     }];
 
     // Create email draft
@@ -534,9 +622,137 @@ pub async fn send_email(
     // Build email object
     let mut email_obj = serde_json::Map::new();
 
-    // Get mailbox ID for Drafts (we'll use account_id as fallback)
+    // Use Drafts mailbox if available, otherwise return error
+    let mailbox_id = drafts_mailbox_id.ok_or_else(|| JmapError {
+        message: "No Drafts mailbox found".to_string(),
+    })?;
     let mailbox_ids = json!({
-        &session.account_id: true
+        mailbox_id: true
+    });
+    email_obj.insert("mailboxIds".to_string(), mailbox_ids);
+
+    // Set from
+    email_obj.insert("from".to_string(), serde_json::to_value(&from)?);
+
+    // Set recipients
+    if !to.is_empty() {
+        email_obj.insert("to".to_string(), serde_json::to_value(&to)?);
+    }
+    if !cc.is_empty() {
+        email_obj.insert("cc".to_string(), serde_json::to_value(&cc)?);
+    }
+    if !bcc.is_empty() {
+        email_obj.insert("bcc".to_string(), serde_json::to_value(&bcc)?);
+    }
+
+    // Set subject
+    email_obj.insert("subject".to_string(), json!(subject));
+
+    // Mark as draft
+    email_obj.insert("keywords".to_string(), json!({"$draft": true}));
+
+    // Create HTML body part
+    email_obj.insert(
+        "bodyValues".to_string(),
+        json!({
+            "body1": {
+                "value": body_html,
+                "isTruncated": false,
+                "isEncodingProblem": false
+            }
+        }),
+    );
+
+    email_obj.insert(
+        "htmlBody".to_string(),
+        json!([{
+            "partId": "body1",
+            "type": "text/html"
+        }]),
+    );
+
+    // Create Email as draft
+    let request = JmapRequest {
+        using: vec![
+            "urn:ietf:params:jmap:core".to_string(),
+            "urn:ietf:params:jmap:mail".to_string(),
+        ],
+        method_calls: vec![MethodCall(
+            "Email/set".to_string(),
+            json!({
+                "accountId": session.account_id,
+                "create": {
+                    email_create_id: email_obj
+                }
+            }),
+            "e".to_string(),
+        )],
+    };
+
+    let response = jmap_request(session, access_token, request).await?;
+
+    // Check for errors and get draft ID
+    for method_resp in response.method_responses {
+        if method_resp.0 == "Email/set" {
+            if let Some(not_created) = method_resp.1.get("notCreated") {
+                if !not_created.is_null() {
+                    log::error!("Failed to create draft: {:?}", not_created);
+                    return Err(JmapError {
+                        message: format!("Failed to create draft: {:?}", not_created),
+                    });
+                }
+            }
+
+            // Get created draft ID
+            if let Some(created) = method_resp.1.get("created") {
+                if let Some(draft_obj) = created.get(email_create_id) {
+                    if let Some(draft_id) = draft_obj.get("id").and_then(|v| v.as_str()) {
+                        return Ok(draft_id.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    Err(JmapError {
+        message: "Failed to get draft ID from response".to_string(),
+    })
+}
+
+/// Send an email via JMAP Email/set and EmailSubmission/set
+/// If draft_id_to_delete is provided, it will be deleted after successful submission
+pub async fn send_email(
+    session: &JmapSession,
+    access_token: &str,
+    identity: &crate::models::jmap::Identity,
+    sent_mailbox_id: Option<String>,
+    draft_id_to_delete: Option<String>,
+    to: Vec<crate::models::jmap::EmailAddress>,
+    cc: Vec<crate::models::jmap::EmailAddress>,
+    bcc: Vec<crate::models::jmap::EmailAddress>,
+    subject: String,
+    body_html: String,
+) -> Result<(), JmapError> {
+    use crate::models::jmap::EmailAddress;
+
+    // Use identity for from address
+    let from = vec![EmailAddress {
+        name: identity.name.clone(),
+        email: identity.email.clone(),
+    }];
+
+    // Create email draft
+    let email_create_id = "draft1";
+
+    // Build email object
+    let mut email_obj = serde_json::Map::new();
+
+    // Use Sent mailbox if available, otherwise return error
+    let mailbox_id = sent_mailbox_id.ok_or_else(|| JmapError {
+        message: "No Sent mailbox found".to_string(),
+    })?;
+    let mailbox_ids = json!({
+        mailbox_id: true
     });
     email_obj.insert("mailboxIds".to_string(), mailbox_ids);
 
@@ -565,18 +781,24 @@ pub async fn send_email(
     email_obj.insert("keywords".to_string(), json!({"$draft": true}));
 
     // Create HTML body part
-    email_obj.insert("bodyValues".to_string(), json!({
-        "body1": {
-            "value": body_html,
-            "isTruncated": false,
-            "isEncodingProblem": false
-        }
-    }));
+    email_obj.insert(
+        "bodyValues".to_string(),
+        json!({
+            "body1": {
+                "value": body_html,
+                "isTruncated": false,
+                "isEncodingProblem": false
+            }
+        }),
+    );
 
-    email_obj.insert("htmlBody".to_string(), json!([{
-        "partId": "body1",
-        "type": "text/html"
-    }]));
+    email_obj.insert(
+        "htmlBody".to_string(),
+        json!([{
+            "partId": "body1",
+            "type": "text/html"
+        }]),
+    );
 
     // Create Email and submit for sending in one request
     let request = JmapRequest {
@@ -605,7 +827,7 @@ pub async fn send_email(
                     "create": {
                         "submission1": {
                             "emailId": format!("#{}",email_create_id),
-                            "identityId": session.account_id
+                            "identityId": identity.id
                         }
                     },
                     "onSuccessUpdateEmail": {
@@ -643,6 +865,15 @@ pub async fn send_email(
                     });
                 }
             }
+        }
+    }
+
+    // Delete the draft after successful send if provided
+    if let Some(draft_id) = draft_id_to_delete {
+        log::info!("Deleting draft after send: {}", draft_id);
+        if let Err(e) = delete_email(session, access_token, &draft_id).await {
+            log::error!("Failed to delete draft after send: {}", e);
+            // Don't fail the send operation if draft deletion fails
         }
     }
 

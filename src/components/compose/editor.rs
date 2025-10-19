@@ -1,5 +1,5 @@
-use leptos::prelude::*;
 use leptos::ev::Event;
+use leptos::prelude::*;
 use web_sys::window;
 
 /// Rich text editor component using contenteditable

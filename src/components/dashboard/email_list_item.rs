@@ -2,6 +2,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::contexts::auth_context::use_auth;
+use crate::contexts::compose_context::{ComposeContext, ComposeMode};
 use crate::contexts::email_context::use_email_context;
 use crate::models::jmap::ThreadWithEmails;
 
@@ -48,16 +49,55 @@ pub fn EmailListItem(
 
     let email_ctx = use_email_context();
     let auth = use_auth();
+    let compose_ctx = expect_context::<ComposeContext>();
+
+    // Check if this is a draft email
+    let is_draft = thread
+        .emails
+        .first()
+        .map(|e| e.keywords.get("$draft").copied().unwrap_or(false))
+        .unwrap_or(false);
 
     let on_click = {
         let thread_id = thread_id.clone();
         move |_| {
             log::info!("Clicked thread: {}", thread_id);
-            let thread_id = thread_id.clone();
-            if let Some(access_token) = auth.access_token.get() {
-                spawn_local(async move {
-                    email_ctx.select_thread(thread_id, access_token).await;
-                });
+
+            if is_draft {
+                // Open compose editor for draft
+                log::info!("Opening draft in compose editor");
+                let thread_id = thread_id.clone();
+                if let Some(access_token) = auth.access_token.get() {
+                    spawn_local(async move {
+                        // Load full email data for the draft
+                        if let Some(session) = email_ctx.session.get() {
+                            match crate::services::jmap::get_thread_emails_full(
+                                &session,
+                                &access_token,
+                                &thread_id,
+                            )
+                            .await
+                            {
+                                Ok(emails) => {
+                                    if let Some(draft_email) = emails.first() {
+                                        compose_ctx.open(ComposeMode::Draft(draft_email.clone()));
+                                    }
+                                }
+                                Err(e) => {
+                                    log::error!("Failed to load draft email: {}", e);
+                                }
+                            }
+                        }
+                    });
+                }
+            } else {
+                // Regular email - open thread detail
+                let thread_id = thread_id.clone();
+                if let Some(access_token) = auth.access_token.get() {
+                    spawn_local(async move {
+                        email_ctx.select_thread(thread_id, access_token).await;
+                    });
+                }
             }
         }
     };
@@ -69,10 +109,13 @@ pub fn EmailListItem(
     let unread = thread.unread;
     let has_attachment = thread.has_attachment;
 
+    // Drafts should not show unread indicator
+    let show_unread = unread && !is_draft;
+
     view! {
         <div
             class="email-list-item"
-            class:unread=unread
+            class:unread=show_unread
             class:selected=move || is_selected.get()
             on:click=on_click
         >
@@ -99,6 +142,12 @@ pub fn EmailListItem(
             <div class="email-sender">{sender}</div>
 
             <div class="email-content">
+                {is_draft
+                    .then(|| {
+                        view! {
+                            <span class="draft-badge">Draft</span>
+                        }
+                    })}
                 <span class="email-subject">{subject}</span>
                 <span class="email-preview">" - " {preview}</span>
             </div>
