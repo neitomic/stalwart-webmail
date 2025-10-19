@@ -508,3 +508,143 @@ pub async fn mark_emails_as_read(
         message: "Invalid response from Email/set".to_string(),
     })
 }
+
+/// Send an email via JMAP Email/set and EmailSubmission/set
+pub async fn send_email(
+    session: &JmapSession,
+    access_token: &str,
+    to: Vec<crate::models::jmap::EmailAddress>,
+    cc: Vec<crate::models::jmap::EmailAddress>,
+    bcc: Vec<crate::models::jmap::EmailAddress>,
+    subject: String,
+    body_html: String,
+) -> Result<(), JmapError> {
+    use crate::models::jmap::EmailAddress;
+
+    // Get user's identity (from address)
+    // For now, we'll use a placeholder - ideally this should come from JMAP Identity/get
+    let from = vec![EmailAddress {
+        name: None,
+        email: "user@example.com".to_string(), // TODO: Get from Identity
+    }];
+
+    // Create email draft
+    let email_create_id = "draft1";
+
+    // Build email object
+    let mut email_obj = serde_json::Map::new();
+
+    // Get mailbox ID for Drafts (we'll use account_id as fallback)
+    let mailbox_ids = json!({
+        &session.account_id: true
+    });
+    email_obj.insert("mailboxIds".to_string(), mailbox_ids);
+
+    // Set from
+    email_obj.insert("from".to_string(), serde_json::to_value(&from)?);
+
+    // Set to
+    if !to.is_empty() {
+        email_obj.insert("to".to_string(), serde_json::to_value(&to)?);
+    }
+
+    // Set cc
+    if !cc.is_empty() {
+        email_obj.insert("cc".to_string(), serde_json::to_value(&cc)?);
+    }
+
+    // Set bcc
+    if !bcc.is_empty() {
+        email_obj.insert("bcc".to_string(), serde_json::to_value(&bcc)?);
+    }
+
+    // Set subject
+    email_obj.insert("subject".to_string(), json!(subject));
+
+    // Set body
+    email_obj.insert("keywords".to_string(), json!({"$draft": true}));
+
+    // Create HTML body part
+    email_obj.insert("bodyValues".to_string(), json!({
+        "body1": {
+            "value": body_html,
+            "isTruncated": false,
+            "isEncodingProblem": false
+        }
+    }));
+
+    email_obj.insert("htmlBody".to_string(), json!([{
+        "partId": "body1",
+        "type": "text/html"
+    }]));
+
+    // Create Email and submit for sending in one request
+    let request = JmapRequest {
+        using: vec![
+            "urn:ietf:params:jmap:core".to_string(),
+            "urn:ietf:params:jmap:mail".to_string(),
+            "urn:ietf:params:jmap:submission".to_string(),
+        ],
+        method_calls: vec![
+            // Create email
+            MethodCall(
+                "Email/set".to_string(),
+                json!({
+                    "accountId": session.account_id,
+                    "create": {
+                        email_create_id: email_obj
+                    }
+                }),
+                "e".to_string(),
+            ),
+            // Submit email for sending
+            MethodCall(
+                "EmailSubmission/set".to_string(),
+                json!({
+                    "accountId": session.account_id,
+                    "create": {
+                        "submission1": {
+                            "emailId": format!("#{}",email_create_id),
+                            "identityId": session.account_id
+                        }
+                    },
+                    "onSuccessUpdateEmail": {
+                        format!("#{}", email_create_id): {
+                            "keywords/$draft": json!(null)
+                        }
+                    }
+                }),
+                "s".to_string(),
+            ),
+        ],
+    };
+
+    let response = jmap_request(session, access_token, request).await?;
+
+    // Check for errors
+    for method_resp in response.method_responses {
+        if method_resp.0 == "Email/set" {
+            if let Some(not_created) = method_resp.1.get("notCreated") {
+                if !not_created.is_null() {
+                    log::error!("Failed to create email: {:?}", not_created);
+                    return Err(JmapError {
+                        message: format!("Failed to create email: {:?}", not_created),
+                    });
+                }
+            }
+        }
+
+        if method_resp.0 == "EmailSubmission/set" {
+            if let Some(not_created) = method_resp.1.get("notCreated") {
+                if !not_created.is_null() {
+                    log::error!("Failed to submit email: {:?}", not_created);
+                    return Err(JmapError {
+                        message: format!("Failed to submit email: {:?}", not_created),
+                    });
+                }
+            }
+        }
+    }
+
+    Ok(())
+}

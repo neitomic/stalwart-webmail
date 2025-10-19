@@ -1,11 +1,13 @@
 use leptos::prelude::*;
+use crate::contexts::compose_context::{ComposeContext, ComposeMode};
 
 /// Compose button for creating new emails
 #[component]
 pub fn ComposeButton() -> impl IntoView {
+    let compose_ctx = expect_context::<ComposeContext>();
+
     let on_compose = move |_| {
-        // TODO: Open compose dialog
-        log::info!("Compose button clicked");
+        compose_ctx.open(ComposeMode::New);
     };
 
     view! {

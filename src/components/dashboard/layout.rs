@@ -4,6 +4,7 @@ use super::email_list::EmailList;
 use super::header::Header;
 use super::sidebar::Sidebar;
 use super::thread_detail::ThreadDetail;
+use crate::components::compose::ComposeModal;
 use crate::contexts::email_context::use_email_context;
 
 /// Main dashboard layout component
@@ -29,6 +30,8 @@ pub fn DashboardLayout() -> impl IntoView {
 
                 </main>
             </div>
+
+            <ComposeModal />
         </div>
     }
 }

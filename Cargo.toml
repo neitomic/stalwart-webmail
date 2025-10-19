@@ -29,6 +29,10 @@ web-sys = { version = "0.3", features = [
     "RequestMode",
     "Response",
     "Headers",
+    "Document",
+    "ClipboardEvent",
+    "DataTransfer",
+    "HtmlElement",
 ] }
 gloo-net = { version = "0.6", features = ["http"] }
 base64 = "0.22"
