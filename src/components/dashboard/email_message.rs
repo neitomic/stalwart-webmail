@@ -1,5 +1,6 @@
 use leptos::prelude::*;
 
+use crate::contexts::compose_context::{ComposeContext, ComposeMode};
 use crate::models::jmap::EmailFull;
 use crate::utils::{date_formatter, html_sanitizer};
 
@@ -184,6 +185,55 @@ pub fn EmailMessage(
                             } else {
                                 view! {}.into_any()
                             }}
+
+                            <div class="email-actions">
+                                <button
+                                    class="email-action-button"
+                                    on:click={
+                                        let email_clone = email.clone();
+                                        move |_| {
+                                            let compose_ctx = expect_context::<ComposeContext>();
+                                            compose_ctx.open(ComposeMode::Reply(email_clone.clone()));
+                                        }
+                                    }
+                                    title="Reply"
+                                >
+                                    <svg
+                                        width="16"
+                                        height="16"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        stroke-width="2"
+                                    >
+                                        <path d="M9 17l-5-5 5-5M4 12h16"></path>
+                                    </svg>
+                                    "Reply"
+                                </button>
+                                <button
+                                    class="email-action-button"
+                                    on:click={
+                                        let email_clone = email.clone();
+                                        move |_| {
+                                            let compose_ctx = expect_context::<ComposeContext>();
+                                            compose_ctx.open(ComposeMode::ReplyAll(email_clone.clone()));
+                                        }
+                                    }
+                                    title="Reply All"
+                                >
+                                    <svg
+                                        width="16"
+                                        height="16"
+                                        viewBox="0 0 24 24"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        stroke-width="2"
+                                    >
+                                        <path d="M13 17l5-5-5-5M6 17l5-5-5-5M11 12h11"></path>
+                                    </svg>
+                                    "Reply All"
+                                </button>
+                            </div>
 
                         </div>
                     }

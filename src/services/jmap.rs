@@ -371,7 +371,10 @@ pub async fn get_email_full(
                     "bodyValues",
                     "textBody",
                     "htmlBody",
-                    "attachments"
+                    "attachments",
+                    "messageId",
+                    "inReplyTo",
+                    "references"
                 ],
                 "bodyProperties": ["partId", "blobId", "size", "name", "type", "charset"],
                 "fetchTextBodyValues": true,
@@ -455,7 +458,10 @@ pub async fn get_thread_emails_full(
                         "bodyValues",
                         "textBody",
                         "htmlBody",
-                        "attachments"
+                        "attachments",
+                        "messageId",
+                        "inReplyTo",
+                        "references"
                     ],
                     "bodyProperties": ["partId", "blobId", "size", "name", "type", "charset"],
                     "fetchTextBodyValues": true,
@@ -732,6 +738,7 @@ pub async fn send_email(
     bcc: Vec<crate::models::jmap::EmailAddress>,
     subject: String,
     body_html: String,
+    reply_headers: Option<crate::contexts::compose_context::ReplyHeaders>,
 ) -> Result<(), JmapError> {
     use crate::models::jmap::EmailAddress;
 
@@ -776,6 +783,16 @@ pub async fn send_email(
 
     // Set subject
     email_obj.insert("subject".to_string(), json!(subject));
+
+    // Set reply headers if replying to an email
+    if let Some(headers) = reply_headers {
+        if let Some(in_reply_to) = headers.in_reply_to {
+            email_obj.insert("inReplyTo".to_string(), json!([in_reply_to]));
+        }
+        if let Some(references) = headers.references {
+            email_obj.insert("references".to_string(), json!(references));
+        }
+    }
 
     // Set body
     email_obj.insert("keywords".to_string(), json!({"$draft": true}));

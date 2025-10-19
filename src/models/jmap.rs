@@ -134,6 +134,15 @@ pub struct EmailFull {
         deserialize_with = "null_to_empty_option_vec"
     )]
     pub attachments: Option<Vec<BodyPart>>,
+    /// Message-ID header for email threading
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message_id: Option<Vec<String>>,
+    /// In-Reply-To header for threading
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub in_reply_to: Option<Vec<String>>,
+    /// References header for threading
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub references: Option<Vec<String>>,
 }
 
 /// Body value content

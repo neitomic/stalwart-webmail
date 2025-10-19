@@ -1116,6 +1116,45 @@ body > picture {
   }
 }
 
+.email-actions {
+  display: flex;
+  gap: var(--size-2);
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--surface-2);
+}
+
+.email-action-button {
+  display: flex;
+  align-items: center;
+  gap: var(--size-2);
+  padding: 8px 16px;
+  background: white;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-1);
+  cursor: pointer;
+  transition: all 0.15s;
+
+  svg {
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+  }
+
+  &:hover {
+    background: var(--blue-1);
+    border-color: var(--blue-6);
+    color: var(--blue-9);
+  }
+
+  &:active {
+    transform: scale(0.98);
+  }
+}
+
 .attachment-name {
   color: var(--text-1);
   font-weight: 500;

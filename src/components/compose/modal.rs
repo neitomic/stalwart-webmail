@@ -1,7 +1,7 @@
 use crate::components::compose::recipient_input::parse_recipients;
 use crate::components::compose::{Editor, RecipientInput, Toolbar};
 use crate::contexts::auth_context::AuthContext;
-use crate::contexts::compose_context::{ComposeContext, ComposeMode};
+use crate::contexts::compose_context::{ComposeContext, ComposeMode, ReplyHeaders};
 use crate::contexts::email_context::use_email_context;
 use crate::models::jmap::EmailAddress;
 use crate::services::jmap::{delete_email, find_mailbox_by_role, save_draft, send_email};
@@ -75,6 +75,33 @@ pub fn ComposeModal() -> impl IntoView {
                         sender,
                         original_body
                     ));
+
+                    // Set reply headers for threading
+                    let in_reply_to = email
+                        .message_id
+                        .as_ref()
+                        .and_then(|ids| ids.first())
+                        .cloned();
+
+                    let references = {
+                        let mut refs = email.references.clone().unwrap_or_default();
+                        if let Some(msg_id) = email.message_id.as_ref().and_then(|ids| ids.first())
+                        {
+                            if !refs.contains(msg_id) {
+                                refs.push(msg_id.clone());
+                            }
+                        }
+                        if refs.is_empty() {
+                            None
+                        } else {
+                            Some(refs)
+                        }
+                    };
+
+                    compose_ctx.reply_headers.set(Some(ReplyHeaders {
+                        in_reply_to,
+                        references,
+                    }));
                 }
                 ComposeMode::ReplyAll(email) => {
                     // Set reply-to from original sender
@@ -127,6 +154,33 @@ pub fn ComposeModal() -> impl IntoView {
                         sender,
                         original_body
                     ));
+
+                    // Set reply headers for threading (same as Reply)
+                    let in_reply_to = email
+                        .message_id
+                        .as_ref()
+                        .and_then(|ids| ids.first())
+                        .cloned();
+
+                    let references = {
+                        let mut refs = email.references.clone().unwrap_or_default();
+                        if let Some(msg_id) = email.message_id.as_ref().and_then(|ids| ids.first())
+                        {
+                            if !refs.contains(msg_id) {
+                                refs.push(msg_id.clone());
+                            }
+                        }
+                        if refs.is_empty() {
+                            None
+                        } else {
+                            Some(refs)
+                        }
+                    };
+
+                    compose_ctx.reply_headers.set(Some(ReplyHeaders {
+                        in_reply_to,
+                        references,
+                    }));
                 }
                 ComposeMode::Draft(email) => {
                     // Load draft for editing
@@ -427,6 +481,9 @@ pub fn ComposeModal() -> impl IntoView {
         // Get draft ID if we're editing a draft
         let draft_id_to_delete = compose_ctx.draft_id.get();
 
+        // Get reply headers if replying to an email
+        let reply_headers = compose_ctx.reply_headers.get();
+
         // Send email
         let compose_ctx_clone = compose_ctx.clone();
         let access_token_for_send = access_token.clone();
@@ -442,6 +499,7 @@ pub fn ComposeModal() -> impl IntoView {
                 bcc_addrs,
                 subject_val,
                 body_html,
+                reply_headers,
             )
             .await
             {
