@@ -93,6 +93,5 @@ pub fn clear_client_config() {
 /// Clear all auth-related data
 pub fn clear_all() {
     clear_tokens();
-    clear_server_url();
-    // Note: We don't clear client_config on logout, as it's a user preference
+    // Note: We don't clear server_url or client_config on logout, as they are user preferences
 }

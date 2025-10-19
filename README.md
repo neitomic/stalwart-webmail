@@ -1,79 +1,47 @@
-<picture>
-    <source srcset="https://raw.githubusercontent.com/leptos-rs/leptos/main/docs/logos/Leptos_logo_Solid_White.svg" media="(prefers-color-scheme: dark)">
-    <img src="https://raw.githubusercontent.com/leptos-rs/leptos/main/docs/logos/Leptos_logo_RGB.svg" alt="Leptos Logo">
-</picture>
+# Stalwart Webmail
 
-# Leptos Client-Side Rendered (CSR) App Starter Template
+Client-side rendered webmail client for Stalwart Mail Server built with Leptos.
 
-This is a template for use with the [Leptos][Leptos] web framework using the [Trunk][Trunk] tool to compile and serve your app in development.
+## Project Goals
 
-## Creating your repo from the template
+Fully vibe-coding for fun. Output must be usable software.
 
-This template requires you to have `cargo-generate` and `trunk` installed. [`leptosfmt`](https://github.com/bram209/leptosfmt) is optional but highly recommended. You can install them with
+**How this project was implemented (so far)**
+- Project generated using leptos-trunk
+- All features was implemented using Claude Pro (Sonnet 4.5)
+- CSS styles was not great with Claude, Codex helped fixed it.
+
+
+## Features
+
+- OAuth authentication with auto client registration
+- Thread-style email viewing
+- Gmail-inspired UI/UX
+
+## Development
+
+Requirements:
+- Rust nightly
+- `wasm32-unknown-unknown` target
+- Trunk
 
 ```sh
-cargo install cargo-generate trunk leptosfmt
-```
-
-
-To set up your project with this template, run
-
-```sh
-cargo generate --git https://github.com/leptos-rs/start-trunk
-```
-
-to generate your new project, then
-
-```sh
-cd stalwart-webmail
-```
-
-to go to your newly created project.
-
-By default, this template uses Rust `nightly` and requires that you've installed the `wasm` compilation target for your toolchain.
-
-
-Sass and Tailwind are also supported by the Trunk build tool, but are optional additions: [see here for more info on how to set those up with Trunk][Trunk-instructions].
-
-
-If you don't have Rust nightly, you can install it with
-```sh
-rustup toolchain install nightly --allow-downgrade
-```
-
-You can add the `wasm` compilation target to rust using
-```sh
+# Install tools
+cargo install trunk
 rustup target add wasm32-unknown-unknown
-```
 
-
-## Developing your Leptos CSR project
-
-To develop your Leptos CSR project, running
-
-```sh
+# Run development server
 trunk serve --port 3000 --open
 ```
 
-will open your app in your default browser at `http://localhost:3000`.
-
-
-## Deploying your Leptos CSR project
-
-To build a Leptos CSR app for release, use the command
+## Build
 
 ```sh
 trunk build --release
 ```
 
-This will output the files necessary to run your app into the `dist` folder; you can then use any static site host to serve these files.
+Output in `dist/` folder - deploy to any static site host.
 
-For further information about hosting Leptos CSR apps, please refer to [the Leptos Book chapter on deployment available here][deploy-csr].
+## Documentation
 
-
-[Leptos]: https://github.com/leptos-rs/leptos
-
-[Trunk]: https://github.com/trunk-rs/trunk
-[Trunk-instructions]: https://trunkrs.dev/assets/
-
-[deploy-csr]: https://book.leptos.dev/deployment/csr.html
+See [CLAUDE.md](CLAUDE.md) for development guidelines.
